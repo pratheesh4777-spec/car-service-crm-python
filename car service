@@ -1,0 +1,249 @@
+[11:06 am, 19/05/2026] Shri...: import sqlite3
+from datetime import datetime
+
+class SupermarketCRM:
+    def _init_(self, db_name="supermarket_crm.db"):
+        """Initializes the database connection and creates tables if they don't exist."""
+        self.conn = sqlite3.connect(db_name)
+        self.cursor = self.conn.cursor()
+        self.create_tables()
+
+    def create_tables(self):
+        """Creates tables for Customers and Purchases."""
+        self.cursor.execute('''
+            CREATE TABLE IF NOT EXISTS customers (
+                customer_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                phone TEXT UNIQUE NOT NULL,
+                email TEXT,
+                loyalty_points INTEGER DEFAULT 0,
+                membership_tier TEXT DEFAULT 'Bronz…
+[11:20 am, 19/05/2026] Shri...: lightweight, terminal-driven CRM application for auto repair shops to manage customer profiles, vehicles, and active mechanical/maintenance service tickets using Python and SQLite.
+[11:26 am, 19/05/2026] Shri...: import sqlite3
+from datetime import datetime
+
+class CarServiceCRM:
+    def _init_(self, db_name="car_service_crm.db"):
+        """Initializes database connections and creates service tables."""
+        self.conn = sqlite3.connect(db_name)
+        self.cursor = self.conn.cursor()
+        self.create_tables()
+
+    def create_tables(self):
+        """Creates tables for Customers, Vehicles, and Service Tickets."""
+        # 1. Customers Table
+        self.cursor.execute('''
+            CREATE TABLE IF NOT EXISTS customers (
+                customer_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                phone TEXT UNIQUE NOT NULL,
+                email TEXT
+            )
+        ''')
+        
+        # 2. Vehicles Table (Linked to Customer)
+        self.cursor.execute('''
+            CREATE TABLE IF NOT EXISTS vehicles (
+                vehicle_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                customer_id INTEGER,
+                make TEXT NOT NULL,
+                model TEXT NOT NULL,
+                year INTEGER,
+                vin TEXT UNIQUE,
+                FOREIGN KEY (customer_id) REFERENCES customers (customer_id)
+            )
+        ''')
+
+        # 3. Service Tickets Table (Linked to Vehicle)
+        self.cursor.execute('''
+            CREATE TABLE IF NOT EXISTS service_tickets (
+                ticket_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                vehicle_id INTEGER,
+                issue_description TEXT NOT NULL,
+                status TEXT DEFAULT 'Pending',
+                estimated_cost REAL DEFAULT 0.0,
+                date_opened TEXT,
+                FOREIGN KEY (vehicle_id) REFERENCES vehicles (vehicle_id)
+            )
+        ''');
+        self.conn.commit()
+
+    # --- Customer & Vehicle Management ---
+    def register_customer(self, name, phone, email):
+        """Registers a new customer profile."""
+        try:
+            self.cursor.execute('''
+                INSERT INTO customers (name, phone, email) VALUES (?, ?, ?)
+            ''', (name, phone, email))
+            self.conn.commit()
+            print(f"\n[Success] Customer '{name}' registered successfully.")
+        except sqlite3.IntegrityError:
+            print("\n[Error] A customer with this phone number already exists.")
+
+    def add_vehicle(self, phone, make, model, year, vin):
+        """Finds customer by phone and pairs a vehicle to their account."""
+        self.cursor.execute('SELECT customer_id FROM customers WHERE phone = ?', (phone,))
+        customer = self.cursor.fetchone()
+        
+        if not customer:
+            print("\n[Error] Customer profile not found. Please register the customer first.")
+            return
+        
+        try:
+            self.cursor.execute('''
+                INSERT INTO vehicles (customer_id, make, model, year, vin) 
+                VALUES (?, ?, ?, ?, ?)
+            ''', (customer[0], make, model, year, vin))
+            self.conn.commit()
+            print(f"\n[Success] Added {year} {make} {model} to customer's profile.")
+        except sqlite3.IntegrityError:
+            print("\n[Error] A vehicle with this VIN already exists in the system.")
+
+    # --- Service Ticket Management ---
+    def create_service_ticket(self, vin, issue, cost):
+        """Creates a job/service ticket for a specific vehicle using its VIN."""
+        self.cursor.execute('SELECT vehicle_id FROM vehicles WHERE vin = ?', (vin,))
+        vehicle = self.cursor.fetchone()
+
+        if not vehicle:
+            print("\n[Error] Vehicle with this VIN not found. Please add the vehicle first.")
+            return
+
+        date_opened = datetime.now().strftime("%Y-%m-%d %H:%M")
+        self.cursor.execute('''
+            INSERT INTO service_tickets (vehicle_id, issue_description, estimated_cost, date_opened)
+            VALUES (?, ?, ?, ?)
+        ''', (vehicle[0], issue, cost))
+        self.conn.commit()
+        print("\n[Success] Service ticket successfully opened!")
+
+    def view_customer_dashboard(self, phone):
+        """Shows full customer view: personal info, owned vehicles, and service history."""
+        self.cursor.execute('SELECT * FROM customers WHERE phone = ?', (phone,))
+        customer = self.cursor.fetchone()
+
+        if not customer:
+            print("\n[Error] Customer not found.")
+            return
+
+        print(f"\n======================================")
+        print(f" CUSTOMER PROFILE: {customer[1].upper()}")
+        print(f"======================================")
+        print(f"Phone: {customer[2]} | Email: {customer[3]}")
+        
+        # Fetch Vehicles
+        self.cursor.execute('SELECT vehicle_id, make, model, year, vin FROM vehicles WHERE customer_id = ?', (customer[0],))
+        vehicles = self.cursor.fetchall()
+        
+        if not vehicles:
+            print("\n No vehicles registered to this profile.")
+            return
+
+        for veh in vehicles:
+            print(f"\n-> Vehicle: {veh[3]} {veh[1]} {veh[2]} (VIN: {veh[4]})")
+            
+            # Fetch Tickets for this specific vehicle
+            self.cursor.execute('''
+                SELECT ticket_id, issue_description, status, estimated_cost, date_opened 
+                FROM service_tickets WHERE vehicle_id = ?
+            ''', (veh[0],))
+            tickets = self.cursor.fetchall()
+            
+            if tickets:
+                print("   Service Logs:")
+                for ticket in tickets:
+                    print(f"    • Ticket #{ticket[0]} | Opened: {ticket[4]} | Status: [{ticket[2]}]")
+                    print(f"      Issue: {ticket[1]} | Est. Cost: ${ticket[3]:.2f}")
+            else:
+                print("   Service Logs: No history found.")
+        print(f"======================================")
+
+    def update_ticket_status(self, ticket_id, new_status):
+        """Updates the status of an ongoing repair (e.g., In Progress, Completed)."""
+        self.cursor.execute('SELECT ticket_id FROM service_tickets WHERE ticket_id = ?', (ticket_id,))
+        if not self.cursor.fetchone():
+            print("\n[Error] Ticket ID not found.")
+            return
+
+        self.cursor.execute('''
+            UPDATE service_tickets SET status = ? WHERE ticket_id = ?
+        ''', (new_status, ticket_id))
+        self.conn.commit()
+        print(f"\n[Success] Ticket #{ticket_id} updated to '{new_status}'.")
+
+    def close_connection(self):
+        self.conn.close()
+
+
+def main():
+    crm = CarServiceCRM()
+    
+    while True:
+        print("\n⚙️  CAR SERVICE CRM MENU ⚙️")
+        print("1. Register New Customer")
+        print("2. Add Vehicle to Customer Profile")
+        print("3. Open New Service Ticket")
+        print("4. View Customer & Vehicle Dashboard")
+        print("5. Update Service Ticket Status")
+        print("6. Exit")
+        
+        choice = input("Select an option (1-6): ").strip()
+        
+        if choice == '1':
+            name = input("Enter Customer Name: ").strip()
+            phone = input("Enter Phone Number: ").strip()
+            email = input("Enter Email Address: ").strip()
+            if name and phone:
+                crm.register_customer(name, phone, email)
+            else:
+                print("\n[Error] Name and Phone numbers are required.")
+                
+        elif choice == '2':
+            phone = input("Enter Customer Phone Number: ").strip()
+            make = input("Enter Vehicle Make (e.g., Toyota, Ford): ").strip()
+            model = input("Enter Vehicle Model (e.g., Camry, Mustang): ").strip()
+            try:
+                year = int(input("Enter Vehicle Year: "))
+                vin = input("Enter VIN (Vehicle Identification Number): ").strip().upper()
+                if make and model and vin:
+                    crm.add_vehicle(phone, make, model, year, vin)
+                else:
+                    print("\n[Error] Missing crucial vehicle details.")
+            except ValueError:
+                print("\n[Error] Invalid Year entered.")
+                
+        elif choice == '3':
+            vin = input("Enter Vehicle VIN for service: ").strip().upper()
+            issue = input("Enter Issue Description / Required Service: ").strip()
+            try:
+                cost = float(input("Enter Estimated Cost: $"))
+                if vin and issue:
+                    crm.create_service_ticket(vin, issue, cost)
+                else:
+                    print("\n[Error] VIN and Issue Description cannot be blank.")
+            except ValueError:
+                print("\n[Error] Cost must be a valid number.")
+                
+        elif choice == '4':
+            phone = input("Enter Customer Phone Number: ").strip()
+            crm.view_customer_dashboard(phone)
+            
+        elif choice == '5':
+            try:
+                t_id = int(input("Enter Ticket ID: "))
+                print("Statuses: Pending | In Progress | Waiting for Parts | Completed")
+                status = input("Enter New Status: ").strip()
+                if status:
+                    crm.update_ticket_status(t_id, status)
+            except ValueError:
+                print("\n[Error] Invalid Ticket ID format.")
+                
+        elif choice == '6':
+            print("\nShutting down CRM. Drive safe!")
+            crm.close_connection()
+            break
+        else:
+            print("\n[Error] Invalid choice, please try again.")
+
+if _name_ == "_main_":
+    main()
